@@ -1,0 +1,45 @@
+name: add-track
+on:
+  issues:
+    types: [opened]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  add:
+    if: startsWith(github.event.issue.title, '[track]')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const body = context.payload.issue.body || '';
+            const m = body.match(/\{[\s\S]*?\}/);
+            let msg = 'Не удалось разобрать запись';
+            try {
+              const {k, u} = JSON.parse(m[0]);
+              if (!/^[^\s"]{3,40}$/.test(k) || !/^https:\/\/[^\s"]+$/.test(u)) throw 0;
+              const db = JSON.parse(fs.readFileSync('tracks.json', 'utf8'));
+              let key = k, n = 2;
+              if (db[key] === u) { msg = 'Уже есть: ' + key; }
+              else {
+                while (db[key] && db[key] !== u) key = k + '~' + n++;
+                db[key] = u;
+                fs.writeFileSync('tracks.json', JSON.stringify(db, null, 1) + '\n');
+                msg = 'Добавлено: ' + key;
+              }
+            } catch (e) {}
+            core.exportVariable('MSG', msg);
+      - run: |
+          git config user.name github-actions
+          git config user.email actions@github.com
+          git add tracks.json
+          git diff --cached --quiet || (git commit -m "track: ${MSG}" && git push)
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const p = {owner: context.repo.owner, repo: context.repo.repo, issue_number: context.issue.number};
+            await github.rest.issues.createComment({...p, body: process.env.MSG});
+            await github.rest.issues.update({...p, state: 'closed'});
