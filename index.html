@@ -27,7 +27,7 @@ button,.btn{border:0;border-radius:8px;background:var(--a);color:#fff;font:600 1
 </style>
 </head>
 <body>
-<header><h1>FreeKM</h1><p>Бесплатный поиск музыки по YouTube, Audius, Internet Archive и не только</p></header>
+<header><h1>FreeKM</h1><p>Бесплатная свободная музыка: Audius, Openverse, Internet Archive</p></header>
 <main>
 <div class="search"><input id="q" placeholder="Исполнитель или трек…" autofocus><button id="go">Найти</button></div>
 <div class="ext" id="ext"></div>
@@ -36,11 +36,9 @@ button,.btn{border:0;border-radius:8px;background:var(--a);color:#fff;font:600 1
 <div id="player"><div id="pt" style="font-weight:600;margin-bottom:6px"></div><audio id="au" controls playsinline></audio></div>
 <script>
 const REPO='kpblm4ik/FreeKM';
-// Зеркала Piped (CORS-API YouTube). Порядок = приоритет; добавляйте свои, не заблокированные в РФ.
-const PIPED=['https://pipedapi.kavin.rocks','https://pipedapi.adminforge.de','https://api.piped.private.coffee','https://pipedapi.leptons.xyz','https://pipedapi.nosebs.ru'];
-const FRONT='https://piped.private.coffee';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const extOf=u=>(String(u).split('?')[0].match(/\.(opus|ogg|oga|mp3|m4a|flac|wav|webm)$/i)||[,'mp3'])[1].toLowerCase();
 
 // Схема кода: 1 слово → 3 буквы; 2 слова → 1+2; 3+ слов → инициалы первых трёх. Регистр сохраняется.
 const ab=s=>{const w=String(s).replace(/[^\p{L}\p{N}\s]/gu,' ').trim().split(/\s+/).filter(Boolean);
@@ -51,20 +49,20 @@ const code=(a,t)=>ab(a)+'-'+ab(t);
 let known={};
 fetch(`https://raw.githubusercontent.com/${REPO}/main/tracks.json`).then(r=>r.json()).then(j=>known=j).catch(()=>{});
 
-const tmo=(p,ms=8000)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),ms))]);
-async function piped(path){
- for(const h of PIPED){try{const r=await tmo(fetch(h+path));if(r.ok)return{h,j:await r.json()}}catch(e){}}
- throw new Error('piped');
-}
+// Каждый трек имеет get() → {url, ext} прямой ссылки на файл.
 const src={
- async yt(q){const{j}=await piped('/search?q='+encodeURIComponent(q)+'&filter=music_songs');
-  return j.items.filter(x=>x.url?.includes('v=')).slice(0,10).map(x=>{const id=x.url.split('v=')[1];
-   return{s:'YouTube',title:x.title,artist:(x.uploaderName||'').replace(/ - Topic$/,''),img:x.thumbnail,yt:id,link:`${FRONT}/watch?v=${id}`}})},
  async au(q){const r=await(await fetch('https://api.audius.co/v1/tracks/search?app_name=FreeKM&limit=10&query='+encodeURIComponent(q))).json();
-  return r.data.map(x=>({s:'Audius',title:x.title,artist:x.user.name,img:x.artwork?.['150x150'],audio:`https://api.audius.co/v1/tracks/${x.id}/stream?app_name=FreeKM`,link:'https://audius.co'+x.permalink}))},
- async ia(q){const u='https://archive.org/advancedsearch.php?output=json&rows=10&fl[]=identifier&fl[]=title&fl[]=creator&q='+encodeURIComponent(q+' AND mediatype:audio');
-  const r=await(await fetch(u)).json();
-  return r.response.docs.map(x=>({s:'Internet Archive',title:x.title,artist:[].concat(x.creator||[]).join(', '),link:'https://archive.org/details/'+x.identifier}))}
+  return r.data.map(x=>({s:'Audius',title:x.title,artist:x.user.name,img:x.artwork?.['150x150'],link:'https://audius.co'+x.permalink,
+   get:async()=>({url:`https://api.audius.co/v1/tracks/${x.id}/stream?app_name=FreeKM`,ext:'mp3'})}))},
+ async ov(q){const r=await(await fetch('https://api.openverse.org/v1/audio/?page_size=12&q='+encodeURIComponent(q))).json();
+  return (r.results||[]).filter(x=>x.url).map(x=>({s:'Openverse · '+(x.source||''),title:x.title,artist:x.creator||'',img:x.thumbnail,link:x.foreign_landing_url||x.url,
+   get:async()=>({url:x.url,ext:(x.filetype||extOf(x.url)).toLowerCase()})}))},
+ async ia(q){const r=await(await fetch('https://archive.org/advancedsearch.php?output=json&rows=8&fl[]=identifier&fl[]=title&fl[]=creator&q='+encodeURIComponent(q+' AND mediatype:audio'))).json();
+  return r.response.docs.map(x=>({s:'Internet Archive',title:x.title,artist:[].concat(x.creator||[]).join(', '),img:'https://archive.org/services/img/'+x.identifier,link:'https://archive.org/details/'+x.identifier,
+   get:async()=>{const m=await(await fetch('https://archive.org/metadata/'+x.identifier)).json();
+    const f=m.files.filter(f=>/\.(opus|ogg|mp3)$/i.test(f.name));
+    const p=f.find(f=>/\.opus$/i.test(f.name))||f.find(f=>/\.ogg$/i.test(f.name))||f[0];
+    if(!p)throw 0;return{url:`https://archive.org/download/${x.identifier}/${encodeURIComponent(p.name)}`,ext:extOf(p.name)}}}))}
 };
 
 async function search(){
@@ -75,45 +73,33 @@ async function search(){
   .map(([n,u])=>`<a class="btn g" target="_blank" rel="noopener" href="${u}">${n} ↗</a>`).join('');
  const all=await Promise.allSettled(Object.values(src).map(f=>f(q)));
  const items=all.flatMap(r=>r.status=='fulfilled'?r.value:[]);
- $('#st').textContent=items.length?'':'Ничего не найдено (или источники недоступны)';
+ const bad=all.filter(r=>r.status=='rejected').length;
+ $('#st').textContent=items.length?(bad?`Источников недоступно: ${bad}`:''):'Ничего не найдено (или источники недоступны)';
  window.items=items;
- $('#res').innerHTML=items.map((t,i)=>`<div class="t"><img src="${esc(t.img||'')}" alt="" loading="lazy"><div class="i"><em>${t.s}</em><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div>
-  <div class="acts">${t.yt||t.audio?`<button onclick="play(${i})">▶</button><button onclick="dl(${i},this)">⬇ opus</button>`:''}<a class="btn g" target="_blank" rel="noopener" href="${esc(t.link)}">Страница</a><button class="btn g" onclick="add(${i})">＋ В базу</button></div></div>`).join('');
+ $('#res').innerHTML=items.map((t,i)=>`<div class="t"><img src="${esc(t.img||'')}" alt="" loading="lazy"><div class="i"><em>${esc(t.s)}</em><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div>
+  <div class="acts"><button onclick="play(${i})">▶</button><button onclick="dl(${i},this)">⬇ Скачать</button><a class="btn g" target="_blank" rel="noopener" href="${esc(t.link)}">Страница</a><button class="btn g" onclick="add(${i})">＋ В базу</button></div></div>`).join('');
 }
 
-// Аудиопотоки YouTube со всех зеркал; opus — первым.
-const isOpus=s=>/opus/i.test((s.format||'')+(s.mimeType||'')+(s.codec||''));
-async function streams(id){
- const rs=await Promise.allSettled(PIPED.map(h=>tmo(fetch(h+'/streams/'+id)).then(r=>r.ok?r.json():Promise.reject())));
- const out=rs.flatMap(r=>r.status=='fulfilled'?(r.value.audioStreams||[]):[]).filter(s=>s.url);
- return out.sort((a,b)=>isOpus(b)-isOpus(a)||(b.bitrate||0)-(a.bitrate||0));
-}
 const au=$('#au');
 function tryPlay(url){return new Promise(res=>{
  const done=v=>{au.onerror=au.onplaying=null;res(v)};
  au.onerror=()=>done(false);au.onplaying=()=>done(true);
  au.src=url;au.play().catch(e=>e.name=='NotAllowedError'&&done(true));
- setTimeout(()=>done(false),10000)})}
+ setTimeout(()=>done(false),12000)})}
 async function play(i){
  const t=items[i];
  $('#player').style.display='block';$('#pt').textContent='⏳ '+t.artist+' — '+t.title;
- let urls=[t.audio];
- if(t.yt){urls=(await streams(t.yt)).slice(0,6).map(s=>s.url)}
- for(const u of urls){if(u&&await tryPlay(u)){$('#pt').textContent=t.artist+' — '+t.title;return}}
- $('#pt').textContent='Не удалось воспроизвести — откройте «Страница» или смените зеркало в PIPED';
+ try{const g=await t.get();if(await tryPlay(g.url)){$('#pt').textContent=t.artist+' — '+t.title;return}}catch(e){}
+ $('#pt').textContent='Не воспроизводится — откройте «Страница»';
 }
-
-// Скачивание: opus (контейнер WebM) → любой webm → что есть. Audius отдаёт mp3.
+// Скачивание файла как есть (opus/ogg/mp3 — зависит от источника, без перекодирования).
 async function dl(i,btn){
  const t=items[i],old=btn.textContent;btn.textContent='⏳';
- try{
-  let url=t.audio,ext='mp3';
-  if(t.yt){const ss=await streams(t.yt);const s=ss.find(isOpus)||ss.find(x=>/webm/i.test(x.mimeType||''))||ss[0];
-   if(!s)throw 0;url=s.url;ext=isOpus(s)?'opus':/webm/i.test(s.mimeType||'')?'webm':'m4a'}
-  const b=await tmo(fetch(url).then(r=>r.blob()),120000);
-  const a=document.createElement('a');a.href=URL.createObjectURL(b);
-  a.download=(t.artist+' - '+t.title).replace(/[\\/:*?"<>|]/g,'_')+'.'+ext;a.click();
- }catch(e){alert('Не вышло скачать напрямую (зеркало не отдаёт файл). Откройте «Страница».')}
+ try{const g=await t.get();
+  try{const b=await(await fetch(g.url)).blob();const a=document.createElement('a');a.href=URL.createObjectURL(b);
+   a.download=(t.artist+' - '+t.title).replace(/[\\/:*?"<>|]/g,'_')+'.'+g.ext;a.click()}
+  catch(e){open(g.url,'_blank')}
+ }catch(e){alert('Файл недоступен — откройте «Страница»')}
  btn.textContent=old;
 }
 
