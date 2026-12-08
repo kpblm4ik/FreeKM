@@ -27,7 +27,7 @@ button,.btn{border:0;border-radius:8px;background:var(--a);color:#fff;font:600 1
 </style>
 </head>
 <body>
-<header><h1>FreeKM</h1><p>Бесплатная свободная музыка: Audius, Openverse, Internet Archive</p></header>
+<header><h1>FreeKM</h1><p>Бесплатная свободная музыка: Audius, Jamendo, Openverse, Internet Archive</p></header>
 <main>
 <div class="search"><input id="q" placeholder="Исполнитель или трек…" autofocus><button id="go">Найти</button></div>
 <div class="ext" id="ext"></div>
@@ -36,11 +36,16 @@ button,.btn{border:0;border-radius:8px;background:var(--a);color:#fff;font:600 1
 <div id="player"><div id="pt" style="font-weight:600;margin-bottom:6px"></div><audio id="au" controls playsinline></audio></div>
 <script>
 const REPO='kpblm4ik/FreeKM';
+// Бесплатный client_id: https://developer.jamendo.com (без него Jamendo пропускается)
+const JAMENDO_ID='';
+// Адрес вашего Cloudflare Worker (см. worker.js), например 'https://freekm.ВАШ.workers.dev/?u='
+// Если источник не открывается без VPN — заполните. Пусто = запросы идут напрямую.
+const PROXY='';
+const px=u=>PROXY?PROXY+encodeURIComponent(u):u;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const extOf=u=>(String(u).split('?')[0].match(/\.(opus|ogg|oga|mp3|m4a|flac|wav|webm)$/i)||[,'mp3'])[1].toLowerCase();
 
-// Схема кода: 1 слово → 3 буквы; 2 слова → 1+2; 3+ слов → инициалы первых трёх. Регистр сохраняется.
 const ab=s=>{const w=String(s).replace(/[^\p{L}\p{N}\s]/gu,' ').trim().split(/\s+/).filter(Boolean);
  if(!w.length)return'';if(w.length==1)return w[0].slice(0,3);
  if(w.length==2)return w[0][0]+w[1].slice(0,2);return w.slice(0,3).map(x=>x[0]).join('')};
@@ -49,17 +54,20 @@ const code=(a,t)=>ab(a)+'-'+ab(t);
 let known={};
 fetch(`https://raw.githubusercontent.com/${REPO}/main/tracks.json`).then(r=>r.json()).then(j=>known=j).catch(()=>{});
 
-// Каждый трек имеет get() → {url, ext} прямой ссылки на файл.
 const src={
- async au(q){const r=await(await fetch('https://api.audius.co/v1/tracks/search?app_name=FreeKM&limit=10&query='+encodeURIComponent(q))).json();
+ async au(q){const r=await(await fetch(px('https://api.audius.co/v1/tracks/search?app_name=FreeKM&limit=20&query='+encodeURIComponent(q)))).json();
   return r.data.map(x=>({s:'Audius',title:x.title,artist:x.user.name,img:x.artwork?.['150x150'],link:'https://audius.co'+x.permalink,
-   get:async()=>({url:`https://api.audius.co/v1/tracks/${x.id}/stream?app_name=FreeKM`,ext:'mp3'})}))},
- async ov(q){const r=await(await fetch('https://api.openverse.org/v1/audio/?page_size=12&q='+encodeURIComponent(q))).json();
+   get:async()=>({url:px(`https://api.audius.co/v1/tracks/${x.id}/stream?app_name=FreeKM`),ext:'mp3'})}))},
+ async jm(q){if(!JAMENDO_ID)return[];
+  const r=await(await fetch(px('https://api.jamendo.com/v3.0/tracks/?format=json&limit=20&client_id='+JAMENDO_ID+'&search='+encodeURIComponent(q)))).json();
+  return (r.results||[]).map(x=>({s:'Jamendo',title:x.name,artist:x.artist_name,img:x.image,link:x.shareurl,
+   get:async()=>({url:x.audio||x.audiodownload,ext:'mp3'})}))},
+ async ov(q){const r=await(await fetch(px('https://api.openverse.org/v1/audio/?page_size=20&q='+encodeURIComponent(q)))).json();
   return (r.results||[]).filter(x=>x.url).map(x=>({s:'Openverse · '+(x.source||''),title:x.title,artist:x.creator||'',img:x.thumbnail,link:x.foreign_landing_url||x.url,
    get:async()=>({url:x.url,ext:(x.filetype||extOf(x.url)).toLowerCase()})}))},
- async ia(q){const r=await(await fetch('https://archive.org/advancedsearch.php?output=json&rows=8&fl[]=identifier&fl[]=title&fl[]=creator&q='+encodeURIComponent(q+' AND mediatype:audio'))).json();
+ async ia(q){const r=await(await fetch(px('https://archive.org/advancedsearch.php?output=json&rows=12&fl[]=identifier&fl[]=title&fl[]=creator&q='+encodeURIComponent(q+' AND mediatype:audio')))).json();
   return r.response.docs.map(x=>({s:'Internet Archive',title:x.title,artist:[].concat(x.creator||[]).join(', '),img:'https://archive.org/services/img/'+x.identifier,link:'https://archive.org/details/'+x.identifier,
-   get:async()=>{const m=await(await fetch('https://archive.org/metadata/'+x.identifier)).json();
+   get:async()=>{const m=await(await fetch(px('https://archive.org/metadata/'+x.identifier))).json();
     const f=m.files.filter(f=>/\.(opus|ogg|mp3)$/i.test(f.name));
     const p=f.find(f=>/\.opus$/i.test(f.name))||f.find(f=>/\.ogg$/i.test(f.name))||f[0];
     if(!p)throw 0;return{url:`https://archive.org/download/${x.identifier}/${encodeURIComponent(p.name)}`,ext:extOf(p.name)}}}))}
@@ -92,7 +100,6 @@ async function play(i){
  try{const g=await t.get();if(await tryPlay(g.url)){$('#pt').textContent=t.artist+' — '+t.title;return}}catch(e){}
  $('#pt').textContent='Не воспроизводится — откройте «Страница»';
 }
-// Скачивание файла как есть (opus/ogg/mp3 — зависит от источника, без перекодирования).
 async function dl(i,btn){
  const t=items[i],old=btn.textContent;btn.textContent='⏳';
  try{const g=await t.get();
@@ -103,14 +110,15 @@ async function dl(i,btn){
  btn.textContent=old;
 }
 
-// Запись в tracks.json: открывается готовый Issue, GitHub Action дописывает код и ссылку в файл.
 function add(i){
  const t=items[i],k=code(t.artist,t.title);
  if(known[k]){alert('Уже в базе: '+k);return}
  const body='```json\n'+JSON.stringify({k,u:t.link})+'\n```';
  open(`https://github.com/${REPO}/issues/new?title=${encodeURIComponent('[track] '+k)}&body=${encodeURIComponent(body)}`,'_blank');
 }
-$('#go').onclick=search;$('#q').onkeydown=e=>e.key=='Enter'&&search();
+// FIX: раньше onkeydown возвращал false на любой клавише кроме Enter, и это блокировало Backspace
+$('#go').addEventListener('click',search);
+$('#q').addEventListener('keydown',e=>{if(e.key==='Enter')search()});
 </script>
 </body>
 </html>
