@@ -9,20 +9,20 @@
 :root{--bg:#f6f9fc;--card:#fff;--ink:#0a2540;--mut:#425466;--line:#e3e8ee;--a:#635bff;--b:#00d4ff;--sh:0 13px 27px -5px rgba(50,50,93,.15),0 8px 16px -8px rgba(0,0,0,.2)}
 @media(prefers-color-scheme:dark){:root{--bg:#0a1424;--card:#111e33;--ink:#f6f9fc;--mut:#a3b3c8;--line:#22314d}}
 *{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,sans-serif;background:var(--bg);color:var(--ink)}
-header{background:linear-gradient(135deg,var(--a),var(--b));color:#fff;padding:56px 20px 90px;text-align:center;clip-path:polygon(0 0,100% 0,100% 82%,0 100%)}
+header{background:linear-gradient(135deg,var(--a),var(--b));color:#fff;padding:48px 20px 90px;text-align:center;clip-path:polygon(0 0,100% 0,100% 82%,0 100%)}
 h1{margin:0 0 8px;font-size:clamp(28px,6vw,44px);letter-spacing:-.02em}header p{margin:0;opacity:.9}
-main{max-width:820px;margin:-48px auto 60px;padding:0 16px}
+main{position:relative;z-index:2;max-width:820px;margin:-40px auto 60px;padding:0 16px}
 .search{display:flex;gap:8px;background:var(--card);padding:10px;border-radius:14px;box-shadow:var(--sh)}
-input{flex:1;border:0;outline:0;background:transparent;color:var(--ink);font:500 16px Inter;padding:10px}
+input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font:500 16px Inter;padding:10px}
 button,.btn{border:0;border-radius:8px;background:var(--a);color:#fff;font:600 14px Inter;padding:10px 16px;cursor:pointer;text-decoration:none;display:inline-block}
 .btn.g{background:transparent;color:var(--a);border:1px solid var(--line)}
 .ext{margin:14px 0;display:flex;gap:8px;flex-wrap:wrap}
-.t{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin:10px 0}
+.t{display:flex;flex-wrap:wrap;gap:10px 12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;margin:10px 0}
 .t img{width:56px;height:56px;border-radius:8px;object-fit:cover;background:var(--line)}
-.i{flex:1;min-width:0}.i b,.i span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.i span{color:var(--mut);font-size:13px}
+.i{flex:1 1 140px;min-width:0}.i b,.i span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.i span{color:var(--mut);font-size:13px}
 .i em{font:600 11px Inter;color:var(--a);font-style:normal}
-.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
-#player{position:sticky;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:10px 16px;display:none}
+.acts{flex:1 1 100%;display:flex;gap:6px;flex-wrap:wrap}
+#player{position:sticky;bottom:0;z-index:3;background:var(--card);border-top:1px solid var(--line);padding:10px 16px;display:none}
 #player audio{width:100%}#st{color:var(--mut);text-align:center;margin:20px}
 </style>
 </head>
@@ -33,12 +33,12 @@ button,.btn{border:0;border-radius:8px;background:var(--a);color:#fff;font:600 1
 <div class="ext" id="ext"></div>
 <div id="st"></div><div id="res"></div>
 </main>
-<div id="player"><div id="pt" style="font-weight:600;margin-bottom:6px"></div><audio id="au" controls></audio></div>
+<div id="player"><div id="pt" style="font-weight:600;margin-bottom:6px"></div><audio id="au" controls playsinline></audio></div>
 <script>
 const REPO='kpblm4ik/FreeKM';
 // Зеркала Piped (CORS-API YouTube). Порядок = приоритет; добавляйте свои, не заблокированные в РФ.
-const PIPED=['https://pipedapi.kavin.rocks','https://pipedapi.adminforge.de','https://api.piped.private.coffee'];
-const FRONT='https://piped.private.coffee'; // фронт зеркала для ссылки на скачивание
+const PIPED=['https://pipedapi.kavin.rocks','https://pipedapi.adminforge.de','https://api.piped.private.coffee','https://pipedapi.leptons.xyz','https://pipedapi.nosebs.ru'];
+const FRONT='https://piped.private.coffee';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
@@ -51,8 +51,9 @@ const code=(a,t)=>ab(a)+'-'+ab(t);
 let known={};
 fetch(`https://raw.githubusercontent.com/${REPO}/main/tracks.json`).then(r=>r.json()).then(j=>known=j).catch(()=>{});
 
+const tmo=(p,ms=8000)=>Promise.race([p,new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),ms))]);
 async function piped(path){
- for(const h of PIPED){try{const r=await fetch(h+path);if(r.ok)return{h,j:await r.json()}}catch(e){}}
+ for(const h of PIPED){try{const r=await tmo(fetch(h+path));if(r.ok)return{h,j:await r.json()}}catch(e){}}
  throw new Error('piped');
 }
 const src={
@@ -77,13 +78,45 @@ async function search(){
  $('#st').textContent=items.length?'':'Ничего не найдено (или источники недоступны)';
  window.items=items;
  $('#res').innerHTML=items.map((t,i)=>`<div class="t"><img src="${esc(t.img||'')}" alt="" loading="lazy"><div class="i"><em>${t.s}</em><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div>
-  <div class="acts">${t.yt||t.audio?`<button onclick="play(${i})">▶</button>`:''}<a class="btn g" target="_blank" rel="noopener" href="${esc(t.link)}">Страница</a><button class="btn g" onclick="add(${i})">＋ В базу</button></div></div>`).join('');
+  <div class="acts">${t.yt||t.audio?`<button onclick="play(${i})">▶</button><button onclick="dl(${i},this)">⬇ opus</button>`:''}<a class="btn g" target="_blank" rel="noopener" href="${esc(t.link)}">Страница</a><button class="btn g" onclick="add(${i})">＋ В базу</button></div></div>`).join('');
 }
+
+// Аудиопотоки YouTube со всех зеркал; opus — первым.
+const isOpus=s=>/opus/i.test((s.format||'')+(s.mimeType||'')+(s.codec||''));
+async function streams(id){
+ const rs=await Promise.allSettled(PIPED.map(h=>tmo(fetch(h+'/streams/'+id)).then(r=>r.ok?r.json():Promise.reject())));
+ const out=rs.flatMap(r=>r.status=='fulfilled'?(r.value.audioStreams||[]):[]).filter(s=>s.url);
+ return out.sort((a,b)=>isOpus(b)-isOpus(a)||(b.bitrate||0)-(a.bitrate||0));
+}
+const au=$('#au');
+function tryPlay(url){return new Promise(res=>{
+ const done=v=>{au.onerror=au.onplaying=null;res(v)};
+ au.onerror=()=>done(false);au.onplaying=()=>done(true);
+ au.src=url;au.play().catch(e=>e.name=='NotAllowedError'&&done(true));
+ setTimeout(()=>done(false),10000)})}
 async function play(i){
- const t=items[i];let url=t.audio;
- if(t.yt){try{const{j}=await piped('/streams/'+t.yt);url=j.audioStreams.sort((a,b)=>b.bitrate-a.bitrate)[0].url}catch(e){return alert('Зеркало недоступно, откройте страницу')}}
- $('#player').style.display='block';$('#pt').textContent=t.artist+' — '+t.title;$('#au').src=url;$('#au').play();
+ const t=items[i];
+ $('#player').style.display='block';$('#pt').textContent='⏳ '+t.artist+' — '+t.title;
+ let urls=[t.audio];
+ if(t.yt){urls=(await streams(t.yt)).slice(0,6).map(s=>s.url)}
+ for(const u of urls){if(u&&await tryPlay(u)){$('#pt').textContent=t.artist+' — '+t.title;return}}
+ $('#pt').textContent='Не удалось воспроизвести — откройте «Страница» или смените зеркало в PIPED';
 }
+
+// Скачивание: opus (контейнер WebM) → любой webm → что есть. Audius отдаёт mp3.
+async function dl(i,btn){
+ const t=items[i],old=btn.textContent;btn.textContent='⏳';
+ try{
+  let url=t.audio,ext='mp3';
+  if(t.yt){const ss=await streams(t.yt);const s=ss.find(isOpus)||ss.find(x=>/webm/i.test(x.mimeType||''))||ss[0];
+   if(!s)throw 0;url=s.url;ext=isOpus(s)?'opus':/webm/i.test(s.mimeType||'')?'webm':'m4a'}
+  const b=await tmo(fetch(url).then(r=>r.blob()),120000);
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);
+  a.download=(t.artist+' - '+t.title).replace(/[\\/:*?"<>|]/g,'_')+'.'+ext;a.click();
+ }catch(e){alert('Не вышло скачать напрямую (зеркало не отдаёт файл). Откройте «Страница».')}
+ btn.textContent=old;
+}
+
 // Запись в tracks.json: открывается готовый Issue, GitHub Action дописывает код и ссылку в файл.
 function add(i){
  const t=items[i],k=code(t.artist,t.title);
